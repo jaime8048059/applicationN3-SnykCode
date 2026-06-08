@@ -1,0 +1,116 @@
+// index.js - Versión segura
+
+require("dotenv").config(); // ✅ Cargar variables de entorno
+const express = require("express");
+const helmet = require("helmet");
+const { execFile } = require("child_process"); // ✅ más seguro que exec
+const { body, query, validationResult } = require("express-validator");
+const mysql = require("mysql2");
+
+const app = express();
+
+// ✅ Seguridad básica headers
+app.use(helmet());
+
+// ✅ Simulación DB con pool seguro
+const db = mysql.createPool({
+    host: process.env.DB_HOST,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME
+});
+
+// ✅ Eliminar secretos hardcodeados (usar variables de entorno)
+const apiKey = process.env.API_KEY;
+
+// ✅ SQL seguro (query parametrizada)
+function getUser(username, callback) {
+    const query = "SELECT * FROM users WHERE username = ?";
+    db.query(query, [username], callback); // ✅ evita SQL Injection
+}
+
+// ✅ Endpoint seguro
+app.get("/user",
+    query("user").isString().trim().escape(), // ✅ validación + sanitización
+    (req, res) => {
+
+        const errors = validationResult(req);
+        if (!errors.isEmpty()) {
+            return res.status(400).json({ error: "Entrada inválida" });
+        }
+
+        const user = req.query.user;
+
+        getUser(user, (err, results) => {
+            if (err) return res.status(500).send("Error DB");
+
+            res.json(results);
+        });
+    }
+);
+
+// ✅ Command Injection mitigado
+app.get("/ping",
+    query("host").isFQDN().withMessage("Host inválido"),
+    (req, res) => {
+
+        const errors = validationResult(req);
+        if (!errors.isEmpty()) {
+            return res.status(400).json({ error: "Entrada inválida" });
+        }
+
+        const host = req.query.host;
+
+        // ✅ execFile (no usa shell y separa argumentos)
+        execFile("ping", ["-c", "3", host], (err, stdout) => {
+            if (err) return res.status(500).send("Error al ejecutar comando");
+
+            res.send(stdout);
+        });
+    }
+);
+
+// ✅ XSS mitigado (escape manual)
+const escape = require("html-escaper").escape;
+
+app.get("/welcome",
+    query("name").isString().trim().escape(),
+    (req, res) => {
+
+        const name = escape(req.query.name || "");
+        res.send(`<h1>Bienvenido ${name}</h1>`); // ✅ seguro
+    }
+);
+
+// ✅ Eliminar eval (prohibido)
+function ejecutarCodigoSeguro() {
+    console.log("Función deshabilitada por seguridad");
+}
+
+// ✅ Token seguro (crypto)
+const crypto = require("crypto");
+
+function generarToken() {
+    return crypto.randomBytes(32).toString("hex"); // ✅ seguro
+}
+
+// ✅ No exponer secretos en logs
+console.log("Sistema iniciado");
+
+// ✅ Validación de entrada
+function procesarPago(monto) {
+    if (typeof monto !== "number" || monto <= 0) {
+        throw new Error("Monto inválido");
+    }
+
+    if (monto > 1000) {
+        console.log("Pago grande aprobado");
+    }
+}
+
+// ✅ Eliminar duplicados
+console.log("Inicio sistema");
+
+app.listen(3000, () => {
+    console.log("Servidor seguro corriendo...");
+});
